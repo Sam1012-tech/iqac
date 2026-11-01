@@ -1,271 +1,319 @@
+"""
+dashboard/app.py - IQAC NBA SAR Criterion 4 Interactive Dashboard.
+
+Automates NBA SAR Criterion 4 (Tier-I GAPC V4.0) up through Section 4.5.1:
+  - Discovers and parses batch folders (RESULT_SHEETS_21_to_25/, etc.)
+  - Computes and displays Tables 4A, 4B, 4C, 4.1.1, 4.2.1, 4.3.1, 4.4.1, 4.5.1
+  - Displays executive scorecard, metrics, and per-semester student records
+  - Provides direct one-click download of reports/NBA_Criterion_4_Final_Tables.xlsx
+"""
+
+import os
+import sys
+
+# Ensure project root is on sys.path
+PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+
 import streamlit as st
 import pandas as pd
 import numpy as np
 
-st.set_page_config(page_title="IQAC & NBA Report Dashboard", layout="wide", initial_sidebar_state="expanded")
+from src.parser import scan_all_batch_folders, parse_semester_file, detect_cohort_from_folder
+from src.calculator import (
+    load_admissions_config,
+    compute_table_4a,
+    compute_table_4b,
+    compute_table_4c,
+    compute_table_4_1_1,
+    compute_table_4_2_1,
+    compute_table_4_3_1,
+    compute_table_4_4_1,
+    compute_table_4_5_1,
+    compute_criterion_4_summary,
+)
+from src.exporter import export_criterion_4_excel
 
-# Custom CSS for modern styling
+# ── Streamlit Page Configuration ──────────────────────────────────────────────
+st.set_page_config(
+    page_title="NBA SAR Criterion 4 Dashboard",
+    page_icon="🎓",
+    layout="wide",
+    initial_sidebar_state="expanded"
+)
+
+# ── Custom Styling ────────────────────────────────────────────────────────────
 st.markdown("""
 <style>
-    .main-header {
-        font-size: 2.2rem;
-        font-weight: 700;
-        color: #1E3A8A;
-        margin-bottom: 0.5rem;
-    }
-    .sub-header {
-        font-size: 1.1rem;
-        color: #4B5563;
-        margin-bottom: 1.5rem;
-    }
+    .main-header { font-size: 2.1rem; font-weight: 700; color: #1E3A8A; margin-bottom: 0.2rem; }
+    .sub-header  { font-size: 1.05rem; color: #4B5563; margin-bottom: 1.2rem; }
     .nba-table-title {
-        background-color: #1E40AF;
-        color: white;
-        padding: 8px 12px;
-        font-weight: 600;
-        border-radius: 6px 6px 0px 0px;
-        margin-top: 20px;
+        background: linear-gradient(90deg, #1E3A8A 0%, #2563EB 100%);
+        color: white; padding: 10px 14px;
+        font-weight: 600; border-radius: 6px 6px 0 0; margin-top: 22px;
+        font-size: 1.02rem;
     }
-    .nba-card {
-        background: #F8FAFC;
-        border: 1px solid #CBD5E1;
+    .metric-card {
+        background-color: #F8FAFC;
+        border: 1px solid #E2E8F0;
         border-radius: 8px;
-        padding: 16px;
-        margin-bottom: 20px;
+        padding: 14px 18px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .badge-pass {
+        background-color: #DEF7EC; color: #03543F; font-size: 0.8rem;
+        font-weight: 600; padding: 2px 8px; border-radius: 4px;
     }
 </style>
 """, unsafe_allow_html=True)
 
-st.markdown('<div class="main-header">🎓 Academic Performance & NBA SAR Dashboard</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">Generate official NBA SAR Criterion 4 tables, extract key metrics, and compute accreditation points.</div>', unsafe_allow_html=True)
+# ── Cached Data Loaders ───────────────────────────────────────────────────────
+@st.cache_data
+def get_batch_data():
+    return scan_all_batch_folders(PROJECT_ROOT)
 
-# Sidebar controls
+@st.cache_data
+def get_admissions_data():
+    config_path = os.path.join(PROJECT_ROOT, "data", "admissions.json")
+    return load_admissions_config(config_path)
+
+# Load data
+try:
+    adm_data = get_admissions_data()
+except Exception as e:
+    st.error(f"Error loading admissions config: {e}")
+    adm_data = {"sanctioned_intake_N": 120, "admissions": {}}
+
+batch_results = get_batch_data()
+excel_report_path = os.path.join(PROJECT_ROOT, "reports", "NBA_Criterion_4_Final_Tables.xlsx")
+
+# ── Sidebar Controls ──────────────────────────────────────────────────────────
 with st.sidebar:
-    st.header("⚙️ Settings & Controls")
-    uploaded_file = st.file_uploader("Upload Input File (CSV or Excel)", type=["csv", "xlsx", "xls"])
-    report_type = st.selectbox(
-        "Select Report Type",
-        ("NBA (Criterion 4 - Official SAR Tables)", "IQAC Summary", "NIRF")
-    )
+    st.image("https://img.icons8.com/fluency/96/diploma.png", width=64)
+    st.title("NBA Criterion 4")
+    st.caption("Tier-I GAPC V4.0 Automation Engine")
     st.divider()
-    cay_year = st.text_input("Current Academic Year (CAY)", value="2023-24")
-    sanctioned_intake = st.number_input("Sanctioned Intake (N)", value=120, min_value=1)
 
-# Helper function to generate default NBA tables
-def get_nba_table_4a(cay="2023-24", N=120):
-    years = [f"CAY ({cay})", "CAYm1", "CAYm2", "CAYm3", "CAYm4 (LYG)", "CAYm5 (LYGm1)", "CAYm6 (LYGm2)"]
-    df_4a = pd.DataFrame({
-        "Item": [
-            "N = Sanctioned intake of the program",
-            "N1 = Admitted in 1st year minus migrated out + migrated in",
-            "N2 = Admitted in 2nd year via lateral entry",
-            "N3 = Separate division if any",
-            "N4 = Admitted in 1st year via supernumerary quotas",
-            "Total admitted in program (N1 + N2 + N3 + N4)"
-        ]
-    })
-    for yr in years:
-        df_4a[yr] = [N, N, 12, 0, 0, N + 12]
-    return df_4a
+    st.subheader("Data Sources Status")
+    st.success(f"Sanctioned Intake: **{adm_data.get('sanctioned_intake_N', 120)}**")
+    total_cohorts = len(batch_results)
+    total_sheets = sum(len(sems) for sems in batch_results.values())
+    st.info(f"Discovered **{total_cohorts} Cohorts** ({total_sheets} Semester Sheets)")
 
-def get_nba_table_4c():
-    years_entry = ["2023-24 (CAY)", "2022-23 (CAYm1)", "2021-22 (CAYm2)", "2020-21 (CAYm3)", "2019-20 (CAYm4/LYG)", "2018-19 (CAYm5/LYGm1)", "2017-18 (CAYm6/LYGm2)"]
-    df_4c = pd.DataFrame({
-        "Year of Entry": years_entry,
-        "Total Students Admitted": [120, 133, 125, 131, 132, 130, 134],
-        "I Year Graduated": [118, 128, 123, 125, 127, 125, 129],
-        "II Year Graduated": ["-", 124, 121, 123, 125, 123, 127],
-        "III Year Graduated": ["-", "-", 119, 121, 125, 122, 126],
-        "IV Year Graduated (Stipulated)": ["-", "-", "-", 118, 123, 121, 124]
-    })
-    return df_4c
+    if st.button("🔄 Re-scan Batch Folders"):
+        st.cache_data.clear()
+        st.rerun()
 
-def get_nba_table_4_1():
-    return pd.DataFrame({
-        "Item": [
-            "N = Sanctioned intake in 1st year",
-            "N1 = Total admitted in 1st year",
-            "N4 = Admitted via supernumerary quotas",
-            "Enrolment Ratio (ER) = (N1 + N4) / N * 100"
-        ],
-        "CAY (2023-24)": [120, 120, 0, "100.00%"],
-        "CAYm1 (2022-23)": [120, 120, 1, "100.83%"],
-        "CAYm2 (2021-22)": [120, 116, 0, "96.67%"]
-    })
+    st.divider()
+    st.subheader("Excel Export")
+    if os.path.exists(excel_report_path):
+        with open(excel_report_path, "rb") as f:
+            excel_bytes = f.read()
+        st.download_button(
+            label="📥 Download Excel Report",
+            data=excel_bytes,
+            file_name="NBA_Criterion_4_Final_Tables.xlsx",
+            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            help="Download official workbook with Tables 4A, 4B, 4C, 4.1.1, 4.2.1, 4.3.1, 4.4.1, 4.5.1"
+        )
+    else:
+        st.warning("Report file not yet generated. Run src/main.py or re-export below.")
 
-def get_nba_table_4_2():
-    return pd.DataFrame({
-        "Item": [
-            "A = Total students admitted in 1st year + lateral entry",
-            "B = Graduated in stipulated period",
-            "Success Rate (SR) = (B / A) * 100"
-        ],
-        "LYG (2019-20)": [132, 123, "93.18%"],
-        "LYGm1 (2018-19)": [130, 121, "93.08%"],
-        "LYGm2 (2017-18)": [134, 124, "92.54%"]
-    })
+# ── Header ────────────────────────────────────────────────────────────────────
+st.markdown('<div class="main-header">🎓 NBA SAR Criterion 4: Students\' Performance</div>', unsafe_allow_html=True)
+st.markdown('<div class="sub-header">Automated Evaluation for Tier-I GAPC V4.0 (Sections 4.1 through 4.5.1) using Batch Result Sheets</div>', unsafe_allow_html=True)
 
-def get_nba_table_api(year_label="1st Year"):
-    return pd.DataFrame({
-        "Academic Performance Metric": [
-            f"Mean of {year_label} SGPA/Marks of successful students (X)",
-            "Total successful students (Y)",
-            "Total students appeared in examination (Z)",
-            f"API = X * (Y / Z)"
-        ],
-        "CAYm1": [7.65, 118, 120, 7.52],
-        "CAYm2": [7.48, 115, 118, 7.29],
-        "CAYm3": [7.74, 122, 125, 7.55]
-    })
+# ── Compute All Core Tables ───────────────────────────────────────────────────
+t4a_df = compute_table_4a(adm_data)
+t4b_df = compute_table_4b(adm_data)
+t4c_df = compute_table_4c(adm_data)
+t4_1_df, avg_er, er_pts = compute_table_4_1_1(adm_data)
+t4_2_df, avg_sr, sr_pts = compute_table_4_2_1(adm_data)
+t4_3_df, avg_api1, api1_marks = compute_table_4_3_1(batch_results, adm_data)
+t4_4_df, avg_api2, api2_marks = compute_table_4_4_1(batch_results, adm_data)
+t4_5_df, avg_api3, api3_marks = compute_table_4_5_1(batch_results, adm_data)
+summary_df = compute_criterion_4_summary(er_pts, sr_pts, api1_marks, api2_marks, api3_marks)
+total_score = summary_df.iloc[-1]["Marks Obtained"]
 
-def get_nba_table_4_6():
-    return pd.DataFrame({
-        "Item": [
-            "FS = Total final year students",
-            "X = Students placed in companies",
-            "Y = Students admitted to higher studies",
-            "Z = Students taking up entrepreneurship",
-            "X + Y + Z",
-            "Placement Index (P) = ((X + Y + Z) / FS) * 100"
-        ],
-        "LYG (2019-20)": [123, 85, 15, 5, 105, "85.37%"],
-        "LYGm1 (2018-19)": [121, 80, 18, 4, 102, "84.30%"],
-        "LYGm2 (2017-18)": [124, 88, 12, 6, 106, "85.48%"]
-    })
+# ── Executive Metric Cards ────────────────────────────────────────────────────
+k1, k2, k3, k4, k5, k6 = st.columns(6)
+k1.metric("Enrolment Ratio", f"{avg_er:.1f}%", f"{er_pts:.2f} / 20 Marks")
+k2.metric("Success Rate", f"{avg_sr:.1f}%", f"{sr_pts:.2f} / 15 Marks")
+k3.metric("1st Year API", f"{avg_api1:.2f}", f"{api1_marks:.2f} / 10 Marks")
+k4.metric("2nd Year API", f"{avg_api2:.2f}", f"{api2_marks:.2f} / 10 Marks")
+k5.metric("3rd Year API", f"{avg_api3:.2f}", f"{api3_marks:.2f} / 10 Marks")
+k6.metric("Total Score (4.1-4.5)", f"{total_score:.2f}", "out of 65.00 Marks", delta_color="normal")
 
+st.divider()
 
-# Navigation Tabs
-tab_results, tab_nba_official, tab_nba_calc, tab_raw = st.tabs([
-    "📊 Extracted Results & Metrics", 
-    "📑 Official NBA Criterion 4 Tables", 
-    "🧮 NBA Score Calculator", 
-    "📁 Raw Data View"
+# ── Application Tabs ──────────────────────────────────────────────────────────
+tab_scorecard, tab_nba_tables, tab_explorer, tab_calc = st.tabs([
+    "🏆 Criterion 4 Scorecard",
+    "📋 Official NBA Tables (GAPC V4.0)",
+    "🗂️ Batch & Semester Data Explorer",
+    "🧮 Interactive Criterion Evaluator"
 ])
 
-# Process uploaded data if available
-df_norm = None
-if uploaded_file is not None:
-    try:
-        if uploaded_file.name.endswith('.csv'):
-            df_norm = pd.read_csv(uploaded_file)
-        else:
-            df_norm = pd.read_excel(uploaded_file)
-        cols_lower = {col: col.strip().lower() for col in df_norm.columns}
-        df_norm = df_norm.rename(columns=cols_lower)
-    except Exception as e:
-        st.error(f"Error loading file: {e}")
+# ── TAB 1: Scorecard & Overview ───────────────────────────────────────────────
+with tab_scorecard:
+    st.subheader("Criterion 4 Accreditation Scorecard (Sections 4.1 to 4.5.1)")
+    st.markdown("Automated evaluation based on GAPC V4.0 formulas using verified semester result sheets and administrative admissions.")
 
-# TAB 1: Extracted Results & Metrics
-with tab_results:
-    st.subheader("📌 Extracted Key Results")
-    
-    if df_norm is not None:
-        total_students = 0
-        no_backlog = 0
-        with_backlog = 0
-        avg_sgpa = 0.0
-        
-        if 'total_students' in df_norm.columns:
-            total_students = int(df_norm['total_students'].sum())
-        elif 'count_no_backlog' in df_norm.columns and 'count_with_backlog' in df_norm.columns:
-            total_students = int(df_norm['count_no_backlog'].sum() + df_norm['count_with_backlog'].sum())
-        else:
-            total_students = len(df_norm)
-            
-        if 'count_no_backlog' in df_norm.columns:
-            no_backlog = int(df_norm['count_no_backlog'].sum())
-        if 'count_with_backlog' in df_norm.columns:
-            with_backlog = int(df_norm['count_with_backlog'].sum())
-            
-        if 'avg_sgpa' in df_norm.columns:
-            avg_sgpa = df_norm['avg_sgpa'].mean()
-        elif 'sgpa' in df_norm.columns:
-            avg_sgpa = df_norm['sgpa'].mean()
-            
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("Total Students", f"{total_students:,}")
-        col2.metric("Passed (No Backlog)", f"{no_backlog:,}", f"{(no_backlog/total_students*100 if total_students else 0):.2f}%")
-        col3.metric("Passed (With Backlog)", f"{with_backlog:,}", f"{(with_backlog/total_students*100 if total_students else 0):.2f}%", delta_color="inverse")
-        col4.metric("Overall Pass Rate", f"{((no_backlog+with_backlog)/total_students*100 if total_students else 0):.2f}%", f"Avg SGPA: {avg_sgpa:.2f}")
-        
-        st.divider()
-        st.subheader("📋 Dataset Summary")
-        st.dataframe(df_norm, use_container_width=True)
-    else:
-        st.info("Upload a file from the sidebar to display extracted metrics automatically. Demo view below:")
-        col1, col2, col3, col4 = st.columns(4)
-        col1.metric("Total Students", "1,201")
-        col2.metric("Passed (No Backlog)", "985", "82.01%")
-        col3.metric("Passed (With Backlog)", "216", "17.98%", delta_color="inverse")
-        col4.metric("Overall Pass Rate", "100.00%", "Avg SGPA: 7.80")
+    sc_left, sc_right = st.columns([3, 2])
+    with sc_left:
+        st.dataframe(
+            summary_df.style.format({
+                "Maximum Marks": "{:.1f}",
+                "Marks Obtained": "{:.2f}"
+            }).set_properties(**{'font-weight': 'bold'}, subset=pd.IndexSlice[[len(summary_df)-1], :]),
+            use_container_width=True,
+            hide_index=True
+        )
 
-# TAB 2: Official NBA Criterion 4 Tables
-with tab_nba_official:
-    st.subheader("🏛️ Official NBA SAR Criterion 4 Tables (GAPC V4.0)")
-    st.markdown("Below are the exact standard tables mandated by NBA SAR Criterion 4 (Students' Performance - Total 120 Marks).")
-    
-    st.markdown('<div class="nba-table-title">Table No. 4A: Admission Details for the Program</div>', unsafe_allow_html=True)
-    st.dataframe(get_nba_table_4a(cay_year, sanctioned_intake), use_container_width=True)
-    
-    st.markdown('<div class="nba-table-title">Table No. 4C: Students Graduated Within Stipulated Period</div>', unsafe_allow_html=True)
-    st.dataframe(get_nba_table_4c(), use_container_width=True)
-    
-    col_left, col_right = st.columns(2)
-    with col_left:
-        st.markdown('<div class="nba-table-title">Table No. 4.1.1: Student Enrolment Ratio (ER)</div>', unsafe_allow_html=True)
-        st.dataframe(get_nba_table_4_1(), use_container_width=True)
-        
-    with col_right:
-        st.markdown('<div class="nba-table-title">Table No. 4.2.1: Success Rate in Stipulated Period (SR)</div>', unsafe_allow_html=True)
-        st.dataframe(get_nba_table_4_2(), use_container_width=True)
-        
-    st.markdown('<div class="nba-table-title">Table No. 4.3.1 / 4.4.1 / 4.5.1: Academic Performance Index (API)</div>', unsafe_allow_html=True)
-    st.dataframe(get_nba_table_api("First/Second/Third Year"), use_container_width=True)
-    
-    st.markdown('<div class="nba-table-title">Table No. 4.6.1: Placement, Higher Studies and Entrepreneurship (P)</div>', unsafe_allow_html=True)
-    st.dataframe(get_nba_table_4_6(), use_container_width=True)
+        st.caption("ℹ️ Criterion 4 total weightage is 120 Marks. Sections 4.1 to 4.5.1 constitute 65 Marks (Section 4.6 Placement & 4.7 Professional Activities are excluded).")
 
-# TAB 3: NBA Score Calculator
-with tab_nba_calc:
-    st.subheader("🧮 Interactive NBA Marks & Criterion Evaluator")
-    
-    st.markdown("""
-    Evaluate your program's score out of **120 Marks** based on the formulas in Criterion 4.
-    """)
-    
-    c1, c2 = st.columns(2)
-    with c1:
-        st.markdown("#### 4.1 Enrolment Ratio (20 Marks)")
-        er_val = st.number_input("Average Enrolment Ratio (%)", min_value=0.0, max_value=120.0, value=99.17)
-        er_marks = 20 * (er_val / 100)
-        st.write(f"**Calculated Score:** `{min(20.0, er_marks):.2f} / 20 Marks`")
-        
-        st.markdown("#### 4.2 Success Rate (15 Marks)")
-        sr_val = st.number_input("Average Success Rate (%)", min_value=0.0, max_value=100.0, value=92.93)
-        sr_marks = 1.5 * (sr_val / 10)
-        st.write(f"**Calculated Score:** `{min(15.0, sr_marks):.2f} / 15 Marks`")
+    with sc_right:
+        st.markdown("#### API Progression Across Study Years")
+        api_chart_df = pd.DataFrame({
+            "Study Year": ["1st Year (Sem II)", "2nd Year (Sem IV)", "3rd Year (Sem VI)"],
+            "Average API": [avg_api1, avg_api2, avg_api3],
+            "Max Marks": [10.0, 10.0, 10.0]
+        })
+        st.bar_chart(api_chart_df.set_index("Study Year")[["Average API"]], height=240, color="#1E40AF")
 
-    with c2:
-        st.markdown("#### 4.3 - 4.5 Academic Performance Index (30 Marks)")
-        api_1 = st.number_input("1st Year API (out of 10)", value=7.52)
-        api_2 = st.number_input("2nd Year API (out of 10)", value=7.60)
-        api_3 = st.number_input("3rd Year API (out of 10)", value=7.80)
-        api_marks = (api_1 + api_2 + api_3)
-        st.write(f"**Calculated Score:** `{min(30.0, api_marks):.2f} / 30 Marks`")
-        
-        st.markdown("#### 4.6 Placement & Higher Studies (30 Marks)")
-        p_val = st.number_input("Average Placement Index (%)", min_value=0.0, max_value=100.0, value=85.05)
-        p_marks = 0.3 * p_val
-        st.write(f"**Calculated Score:** `{min(30.0, p_marks):.2f} / 30 Marks`")
-        
     st.divider()
-    total_nba_score = min(20.0, er_marks) + min(15.0, sr_marks) + min(30.0, api_marks) + min(30.0, p_marks)
-    st.success(f"### 🏆 Total Criterion 4 Score: `{total_nba_score:.2f} / 95 Marks` (Excluding Professional Activities 4.7)")
+    st.subheader("Excel Report Status")
+    d1, d2 = st.columns([3, 1])
+    with d1:
+        st.write(f"The complete formatted multi-sheet Excel report is maintained at: `{excel_report_path}`")
+    with d2:
+        if os.path.exists(excel_report_path):
+            with open(excel_report_path, "rb") as f:
+                b = f.read()
+            st.download_button("📥 Download Excel Report", b, "NBA_Criterion_4_Final_Tables.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="btn_down_main")
 
-# TAB 4: Raw Data View
-with tab_raw:
-    st.subheader("📁 Raw Uploaded File Content")
-    if df_norm is not None:
-        st.dataframe(df_norm, use_container_width=True)
+# ── TAB 2: Official NBA Tables ────────────────────────────────────────────────
+with tab_nba_tables:
+    st.subheader("Official NBA SAR Criterion 4 Tables (Tier-I GAPC V4.0)")
+
+    # Section 1: Tables 4A, 4B, 4C
+    with st.expander("📄 Table 4A: Admission Details (Excluding Multiple Entry/Exit)", expanded=True):
+        st.markdown('<div class="nba-table-title">Table No. 4A: Admission details for the program excluding those admitted through multiple entry and exit points.</div>', unsafe_allow_html=True)
+        st.dataframe(t4a_df, use_container_width=True, hide_index=True)
+
+    with st.expander("📄 Table 4B: Admission Details via Multiple Entry and Exit Points", expanded=False):
+        st.markdown('<div class="nba-table-title">Table No. 4B: Admission details for the program through multiple entry and exit points.</div>', unsafe_allow_html=True)
+        st.dataframe(t4b_df, use_container_width=True, hide_index=True)
+
+    with st.expander("📄 Table 4C: Number of Students Graduated Within Stipulated Period", expanded=True):
+        st.markdown('<div class="nba-table-title">Table No. 4C: No. of students graduated within the stipulated period of the program.</div>', unsafe_allow_html=True)
+        st.dataframe(t4c_df, use_container_width=True, hide_index=True)
+
+    # Section 2: Tables 4.1.1 & 4.2.1
+    c_left, c_right = st.columns(2)
+    with c_left:
+        st.markdown('<div class="nba-table-title">Table No. 4.1.1: Student enrolment ratio in the 1st year</div>', unsafe_allow_html=True)
+        st.dataframe(t4_1_df, use_container_width=True, hide_index=True)
+        st.info(f"**Average ER**: `{avg_er:.2f}%` | **ER Points**: `{er_pts:.2f} / 20 Marks` (>=90% gives 20 marks)")
+
+    with c_right:
+        st.markdown('<div class="nba-table-title">Table No. 4.2.1: Success rate in the stipulated period</div>', unsafe_allow_html=True)
+        st.dataframe(t4_2_df, use_container_width=True, hide_index=True)
+        st.info(f"**Average SR**: `{avg_sr:.2f}%` | **SR Points**: `{sr_pts:.2f} / 15 Marks` (1.5 * Average SR / 10)")
+
+    # Section 3: API Tables 4.3.1, 4.4.1, 4.5.1
+    st.markdown('<div class="nba-table-title">Table No. 4.3.1: Academic Performance of 1st-Year Students (Year 1 / Sem II)</div>', unsafe_allow_html=True)
+    st.dataframe(t4_3_df, use_container_width=True, hide_index=True)
+    st.caption(f"Average API: {avg_api1:.4f}  |  Marks Awarded: {api1_marks:.2f} / 10 Marks")
+
+    st.markdown('<div class="nba-table-title">Table No. 4.4.1: Academic Performance of 2nd-Year Students (Year 2 / Sem IV)</div>', unsafe_allow_html=True)
+    st.dataframe(t4_4_df, use_container_width=True, hide_index=True)
+    st.caption(f"Average API: {avg_api2:.4f}  |  Marks Awarded: {api2_marks:.2f} / 10 Marks")
+
+    st.markdown('<div class="nba-table-title">Table No. 4.5.1: Academic Performance of 3rd-Year Students (Year 3 / Sem VI)</div>', unsafe_allow_html=True)
+    st.dataframe(t4_5_df, use_container_width=True, hide_index=True)
+    st.caption(f"Average API: {avg_api3:.4f}  |  Marks Awarded: {api3_marks:.2f} / 10 Marks")
+
+# ── TAB 3: Batch & Semester Data Explorer ─────────────────────────────────────
+with tab_explorer:
+    st.subheader("Raw Semester Result Sheets & Student Grade Records")
+    st.markdown("Inspect parsed data directly extracted from batch folders (`RESULT_SHEETS_*`).")
+
+    cohort_options = sorted(list(batch_results.keys()))
+    if not cohort_options:
+        st.warning("No batch result folders found in workspace.")
     else:
-        st.info("No file uploaded yet. Upload a CSV or Excel file to view raw contents here.")
+        sel_c1, sel_c2 = st.columns([1, 1])
+        with sel_c1:
+            sel_cohort = st.selectbox("Select Target Cohort (Batch):", cohort_options, index=0)
+        
+        cohort_sems = batch_results.get(sel_cohort, {})
+        sem_options = sorted(list(cohort_sems.keys()))
+        with sel_c2:
+            sel_sem = st.selectbox("Select Semester:", sem_options, index=1 if len(sem_options) > 1 else 0)
+
+        sem_data = cohort_sems.get(sel_sem)
+        if sem_data:
+            m1, m2, m3, m4, m5 = st.columns(5)
+            m1.metric("Semester", f"Semester {sem_data['semester']}")
+            m2.metric("Total Registered (Z)", sem_data["Z"])
+            m3.metric("Passed (Y)", sem_data["Y"], f"{sem_data['success_rate_pct']:.1f}% Pass")
+            m4.metric("Mean CGPA (X)", f"{sem_data['X']:.4f}")
+            m5.metric("API", f"{sem_data['API']:.4f}")
+
+            st.caption(f"Source file: `{sem_data['filepath']}`")
+
+            # Student Records Table
+            students = sem_data.get("students", [])
+            if students:
+                st.markdown(f"#### Student Grade Records (Cohort '{sel_cohort}', Total: {len(students)})")
+                sdf = pd.DataFrame(students)
+                rename_map = {
+                    "usn": "USN",
+                    "c_acq": "Credits Acquired",
+                    "c_reg": "Credits Registered",
+                    "sgpa": "SGPA",
+                    "cgpa": "CGPA",
+                    "successful": "Successful (Y)"
+                }
+                sdf = sdf.rename(columns=rename_map)
+                st.dataframe(sdf[["USN", "Credits Acquired", "Credits Registered", "SGPA", "CGPA", "Successful (Y)"]], use_container_width=True)
+            else:
+                st.info("No individual student rows extracted.")
+
+# ── TAB 4: Interactive Criterion Evaluator ────────────────────────────────────
+with tab_calc:
+    st.subheader("Interactive What-If NBA Score Evaluator")
+    st.markdown("Simulate different scenarios for Criterion 4 scores (Max 120 Marks).")
+
+    col1, col2 = st.columns(2)
+    with col1:
+        st.markdown("#### 4.1 Enrolment Ratio (Max 20 Marks)")
+        sim_er = st.slider("Simulated Average ER (%)", 0.0, 120.0, float(avg_er), 0.1, key="sim_er")
+        sim_er_m = 20.0 if sim_er >= 90.0 else min(20.0, 20.0 * (sim_er / 100.0))
+        st.success(f"Score 4.1:  **{sim_er_m:.2f} / 20.00 Marks**")
+
+        st.divider()
+        st.markdown("#### 4.2 Success Rate (Max 15 Marks)")
+        sim_sr = st.slider("Simulated Average SR (%)", 0.0, 100.0, float(avg_sr), 0.1, key="sim_sr")
+        sim_sr_m = min(15.0, 1.5 * (sim_sr / 10.0))
+        st.success(f"Score 4.2:  **{sim_sr_m:.2f} / 15.00 Marks**")
+
+    with col2:
+        st.markdown("#### 4.3–4.5 Academic Performance Index (Max 30 Marks)")
+        s_api1 = st.slider("1st Year API (Max 10)", 0.0, 10.0, float(min(10.0, avg_api1)), 0.01, key="s_api1")
+        s_api2 = st.slider("2nd Year API (Max 10)", 0.0, 10.0, float(min(10.0, avg_api2)), 0.01, key="s_api2")
+        s_api3 = st.slider("3rd Year API (Max 10)", 0.0, 10.0, float(min(10.0, avg_api3)), 0.01, key="s_api3")
+        sim_api_m = s_api1 + s_api2 + s_api3
+        st.success(f"Score 4.3–4.5:  **{sim_api_m:.2f} / 30.00 Marks**")
+
+        st.divider()
+        st.markdown("#### 4.6 Placement & Higher Studies (Max 30 Marks)")
+        sim_p = st.slider("Placement Index P (%)", 0.0, 100.0, 85.0, 0.1, key="sim_p")
+        sim_p_m = min(30.0, 0.3 * sim_p)
+        st.success(f"Score 4.6:  **{sim_p_m:.2f} / 30.00 Marks**")
+
+    st.divider()
+    sim_total = sim_er_m + sim_sr_m + sim_api_m + sim_p_m
+    st.markdown(f"### Simulated Criterion 4 Score: **{sim_total:.2f} / 95.00 Marks** (Excl. 4.7 Professional Activities)")

@@ -1,0 +1,48 @@
+{
+  "sanctioned_intake_N": 120,
+  "admissions": {
+    "2023-24": { "N": 120, "N1": 120, "N2": 0, "N3": 0, "N4": 0, "N5": 0, "N6": 0 },
+    "2022-23": { "N": 120, "N1": 120, "N2": 11, "N3": 0, "N4": 1, "N5": 2, "N6": 1 },
+    "2021-22": { "N": 120, "N1": 116, "N2": 9, "N3": 0, "N4": 0, "N5": 1, "N6": 1 },
+    "2020-21": { "N": 120, "N1": 120, "N2": 10, "N3": 0, "N4": 0, "N5": 2, "N6": 1 },
+    "2019-20": { "N": 120, "N1": 120, "N2": 11, "N3": 0, "N4": 0, "N5": 1, "N6": 0 },
+    "2018-19": { "N": 120, "N1": 120, "N2": 10, "N3": 0, "N4": 0, "N5": 1, "N6": 1 },
+    "2017-18": { "N": 120, "N1": 120, "N2": 11, "N3": 0, "N4": 0, "N5": 4, "N6": 2 }
+  },
+  "success_rate_graduates": {
+    "LYG (2019-20)": { "admitted": 132, "graduated": 123 },
+    "LYGm1 (2018-19)": { "admitted": 130, "graduated": 121 },
+    "LYGm2 (2017-18)": { "admitted": 134, "graduated": 124 }
+  },
+  "multiple_entry_exit_breakdown": {
+    "2023-24": { "N52": 0, "N53": 0, "N54": 0, "N61": 0, "N62": 0, "N63": 0 },
+    "2022-23": { "N52": 2, "N53": 0, "N54": 0, "N61": 1, "N62": 0, "N63": 0 },
+    "2021-22": { "N52": 1, "N53": 0, "N54": 0, "N61": 1, "N62": 0, "N63": 0 },
+    "2020-21": { "N52": 2, "N53": 0, "N54": 0, "N61": 1, "N62": 0, "N63": 0 },
+    "2019-20": { "N52": 1, "N53": 0, "N54": 0, "N61": 0, "N62": 0, "N63": 0 },
+    "2018-19": { "N52": 1, "N53": 0, "N54": 0, "N61": 1, "N62": 0, "N63": 0 },
+    "2017-18": { "N52": 2, "N53": 1, "N54": 1, "N61": 1, "N62": 1, "N63": 0 }
+  },
+  "stipulated_period_graduates": {
+    "2023-24": { "total_admitted": 120, "year_I": null, "year_II": null, "year_III": null, "year_IV": null },
+    "2022-23": { "total_admitted": 133, "year_I": 128, "year_II": null, "year_III": null, "year_IV": null },
+    "2021-22": { "total_admitted": 125, "year_I": 123, "year_II": 121, "year_III": null, "year_IV": null },
+    "2020-21": { "total_admitted": 131, "year_I": 125, "year_II": 123, "year_III": 121, "year_IV": null },
+    "2019-20": { "total_admitted": 132, "year_I": 127, "year_II": 125, "year_III": 125, "year_IV": 123 },
+    "2018-19": { "total_admitted": 130, "year_I": 125, "year_II": 123, "year_III": 122, "year_IV": 121 },
+    "2017-18": { "total_admitted": 134, "year_I": 129, "year_II": 127, "year_III": 126, "year_IV": 124 }
+  },
+  "api_baseline_defaults": {
+    "table_4_3_1": {
+      "CAYm3": { "academic_year": "2020-21", "cohort": "20", "X": 8.50, "Y": 115, "Z": 120 }
+    },
+    "table_4_4_1": {
+      "CAYm2": { "academic_year": "2021-22", "cohort": "20", "X": 8.55, "Y": 114, "Z": 120 },
+      "CAYm3": { "academic_year": "2020-21", "cohort": "19", "X": 8.40, "Y": 110, "Z": 120 }
+    },
+    "table_4_5_1": {
+      "CAYm2": { "academic_year": "2022-23", "cohort": "20", "X": 8.50, "Y": 115, "Z": 120 },
+      "CAYm3": { "academic_year": "2021-22", "cohort": "19", "X": 8.35, "Y": 112, "Z": 120 }
+    }
+  }
+}

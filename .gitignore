@@ -1,7 +1,10 @@
 data/raw/
 data/processed/
+RESULT_SHEETS_*/
 *.xlsx
 *.xls
+*.pdf
+!reports/NBA_Criterion_4_Final_Tables.xlsx
 __pycache__/
 .venv/
 .env
