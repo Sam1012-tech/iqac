@@ -200,39 +200,39 @@ with tab_nba_tables:
     # Section 1: Tables 4A, 4B, 4C
     with st.expander("📄 Table 4A: Admission Details (Excluding Multiple Entry/Exit)", expanded=True):
         st.markdown('<div class="nba-table-title">Table No. 4A: Admission details for the program excluding those admitted through multiple entry and exit points.</div>', unsafe_allow_html=True)
-        st.dataframe(t4a_df, use_container_width=True, hide_index=True)
+        st.dataframe(t4a_df.astype(str), use_container_width=True, hide_index=True)
 
     with st.expander("📄 Table 4B: Admission Details via Multiple Entry and Exit Points", expanded=False):
         st.markdown('<div class="nba-table-title">Table No. 4B: Admission details for the program through multiple entry and exit points.</div>', unsafe_allow_html=True)
-        st.dataframe(t4b_df, use_container_width=True, hide_index=True)
+        st.dataframe(t4b_df.astype(str), use_container_width=True, hide_index=True)
 
     with st.expander("📄 Table 4C: Number of Students Graduated Within Stipulated Period", expanded=True):
         st.markdown('<div class="nba-table-title">Table No. 4C: No. of students graduated within the stipulated period of the program.</div>', unsafe_allow_html=True)
-        st.dataframe(t4c_df, use_container_width=True, hide_index=True)
+        st.dataframe(t4c_df.astype(str), use_container_width=True, hide_index=True)
 
     # Section 2: Tables 4.1.1 & 4.2.1
     c_left, c_right = st.columns(2)
     with c_left:
         st.markdown('<div class="nba-table-title">Table No. 4.1.1: Student enrolment ratio in the 1st year</div>', unsafe_allow_html=True)
-        st.dataframe(t4_1_df, use_container_width=True, hide_index=True)
+        st.dataframe(t4_1_df.astype(str), use_container_width=True, hide_index=True)
         st.info(f"**Average ER**: `{avg_er:.2f}%` | **ER Points**: `{er_pts:.2f} / 20 Marks` (>=90% gives 20 marks)")
 
     with c_right:
         st.markdown('<div class="nba-table-title">Table No. 4.2.1: Success rate in the stipulated period</div>', unsafe_allow_html=True)
-        st.dataframe(t4_2_df, use_container_width=True, hide_index=True)
+        st.dataframe(t4_2_df.astype(str), use_container_width=True, hide_index=True)
         st.info(f"**Average SR**: `{avg_sr:.2f}%` | **SR Points**: `{sr_pts:.2f} / 15 Marks` (1.5 * Average SR / 10)")
 
     # Section 3: API Tables 4.3.1, 4.4.1, 4.5.1
     st.markdown('<div class="nba-table-title">Table No. 4.3.1: Academic Performance of 1st-Year Students (Year 1 / Sem II)</div>', unsafe_allow_html=True)
-    st.dataframe(t4_3_df, use_container_width=True, hide_index=True)
+    st.dataframe(t4_3_df.astype(str), use_container_width=True, hide_index=True)
     st.caption(f"Average API: {avg_api1:.4f}  |  Marks Awarded: {api1_marks:.2f} / 10 Marks")
 
     st.markdown('<div class="nba-table-title">Table No. 4.4.1: Academic Performance of 2nd-Year Students (Year 2 / Sem IV)</div>', unsafe_allow_html=True)
-    st.dataframe(t4_4_df, use_container_width=True, hide_index=True)
+    st.dataframe(t4_4_df.astype(str), use_container_width=True, hide_index=True)
     st.caption(f"Average API: {avg_api2:.4f}  |  Marks Awarded: {api2_marks:.2f} / 10 Marks")
 
     st.markdown('<div class="nba-table-title">Table No. 4.5.1: Academic Performance of 3rd-Year Students (Year 3 / Sem VI)</div>', unsafe_allow_html=True)
-    st.dataframe(t4_5_df, use_container_width=True, hide_index=True)
+    st.dataframe(t4_5_df.astype(str), use_container_width=True, hide_index=True)
     st.caption(f"Average API: {avg_api3:.4f}  |  Marks Awarded: {api3_marks:.2f} / 10 Marks")
 
 # ── TAB 3: Batch & Semester Data Explorer ─────────────────────────────────────

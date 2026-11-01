@@ -223,7 +223,7 @@ def parse_pdf_summary(filepath: str, target_cohort: Optional[str] = None) -> Opt
     semester_num = sem_num if sem_num is not None else 1
 
     try:
-        from pypdf import PdfReader
+        from pypdf import PdfReader  # type: ignore
     except ImportError:
         print("pypdf is required to parse PDF result sheets.")
         return None
