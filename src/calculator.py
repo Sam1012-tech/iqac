@@ -24,21 +24,65 @@ def load_admissions_config(config_path: str = "data/admissions.json") -> Dict[st
         return json.load(f)
 
 
-def compute_table_4a(admissions_data: Dict[str, Any]) -> pd.DataFrame:
+def get_nba_timeline(cay_year: str = "2023-24") -> Dict[str, Any]:
+    """
+    Build dynamic NBA SAR 7-year sliding window timeline for any CAY (Current Academic Year).
+    Example for '2023-24':
+      CAY   : 2023-24 (admitted cohort '23')
+      CAYm1 : 2022-23 (admitted cohort '22')
+      CAYm2 : 2021-22 (admitted cohort '21')
+      CAYm3 : 2020-21 (admitted cohort '20')
+      CAYm4 : 2019-20 (admitted cohort '19') - LYG (Latest Graduating Batch)
+      CAYm5 : 2018-19 (admitted cohort '18') - LYGm1
+      CAYm6 : 2017-18 (admitted cohort '17') - LYGm2
+    """
+    start_year = int(cay_year.split("-")[0])
+    timeline = {}
+    for i in range(7):
+        sy = start_year - i
+        ey = sy + 1
+        ystr = f"{sy}-{str(ey)[-2:]}"
+        cohort = f"{sy % 100:02d}"
+        if i == 0:
+            key = "CAY"
+            label = f"CAY ({ystr})"
+            t4c_label = f"{ystr} (CAY)"
+        elif i == 4:
+            key = "CAYm4"
+            label = f"CAYm4 (LYG) ({ystr})"
+            t4c_label = f"{ystr} (CAYm4 / LYG)"
+        elif i == 5:
+            key = "CAYm5"
+            label = f"CAYm5 (LYGm1) ({ystr})"
+            t4c_label = f"{ystr} (CAYm5 / LYGm1)"
+        elif i == 6:
+            key = "CAYm6"
+            label = f"CAYm6 (LYGm2) ({ystr})"
+            t4c_label = f"{ystr} (CAYm6 / LYGm2)"
+        else:
+            key = f"CAYm{i}"
+            label = f"CAYm{i} ({ystr})"
+            t4c_label = f"{ystr} (CAYm{i})"
+        timeline[key] = {
+            "key": key,
+            "year_str": ystr,
+            "label": label,
+            "t4c_label": t4c_label,
+            "cohort": cohort,
+            "offset": i
+        }
+    return timeline
+
+
+def compute_table_4a(admissions_data: Dict[str, Any], cay_year: str = "2023-24") -> pd.DataFrame:
     """
     Generate Table 4A: Admission details for the program excluding those admitted through
     multiple entry and exit points.
     """
     admissions = admissions_data.get("admissions", {})
-    years = [
-        ("CAY (2023-24)", "2023-24"),
-        ("CAYm1 (2022-23)", "2022-23"),
-        ("CAYm2 (2021-22)", "2021-22"),
-        ("CAYm3 (2020-21)", "2020-21"),
-        ("CAYm4 (LYG) (2019-20)", "2019-20"),
-        ("CAYm5 (LYGm1) (2018-19)", "2018-19"),
-        ("CAYm6 (LYGm2) (2017-18)", "2017-18"),
-    ]
+    timeline = get_nba_timeline(cay_year)
+    order_keys = ["CAY", "CAYm1", "CAYm2", "CAYm3", "CAYm4", "CAYm5", "CAYm6"]
+    years = [(timeline[k]["label"], timeline[k]["year_str"]) for k in order_keys]
 
     items = [
         "N = Sanctioned intake of the program (as per AICTE /Competent authority)",
@@ -61,10 +105,12 @@ def compute_table_4a(admissions_data: Dict[str, Any]) -> pd.DataFrame:
         "Total": [],
     }
 
+    sanctioned_n = admissions_data.get("sanctioned_intake_N", 120)
+
     for _, y_key in years:
         entry = admissions.get(y_key, {})
-        n = entry.get("N", 120)
-        n1 = entry.get("N1", 120)
+        n = entry.get("N", sanctioned_n)
+        n1 = entry.get("N1", sanctioned_n)
         n2 = entry.get("N2", 0)
         n3 = entry.get("N3", 0)
         n4 = entry.get("N4", 0)
@@ -77,34 +123,28 @@ def compute_table_4a(admissions_data: Dict[str, Any]) -> pd.DataFrame:
         rows_data["N4"].append(n4)
         rows_data["Total"].append(total)
 
-    df = pd.DataFrame({
-        cols[0]: items,
-        cols[1]: [rows_data["N"][0], rows_data["N1"][0], rows_data["N2"][0], rows_data["N3"][0], rows_data["N4"][0], rows_data["Total"][0]],
-        cols[2]: [rows_data["N"][1], rows_data["N1"][1], rows_data["N2"][1], rows_data["N3"][1], rows_data["N4"][1], rows_data["Total"][1]],
-        cols[3]: [rows_data["N"][2], rows_data["N1"][2], rows_data["N2"][2], rows_data["N3"][2], rows_data["N4"][2], rows_data["Total"][2]],
-        cols[4]: [rows_data["N"][3], rows_data["N1"][3], rows_data["N2"][3], rows_data["N3"][3], rows_data["N4"][3], rows_data["Total"][3]],
-        cols[5]: [rows_data["N"][4], rows_data["N1"][4], rows_data["N2"][4], rows_data["N3"][4], rows_data["N4"][4], rows_data["Total"][4]],
-        cols[6]: [rows_data["N"][5], rows_data["N1"][5], rows_data["N2"][5], rows_data["N3"][5], rows_data["N4"][5], rows_data["Total"][5]],
-        cols[7]: [rows_data["N"][6], rows_data["N1"][6], rows_data["N2"][6], rows_data["N3"][6], rows_data["N4"][6], rows_data["Total"][6]],
-    })
+    df_dict = {cols[0]: items}
+    for idx, header in enumerate(cols[1:]):
+        df_dict[header] = [
+            rows_data["N"][idx],
+            rows_data["N1"][idx],
+            rows_data["N2"][idx],
+            rows_data["N3"][idx],
+            rows_data["N4"][idx],
+            rows_data["Total"][idx]
+        ]
 
-    return df
+    return pd.DataFrame(df_dict)
 
 
-def compute_table_4b(admissions_data: Dict[str, Any]) -> pd.DataFrame:
+def compute_table_4b(admissions_data: Dict[str, Any], cay_year: str = "2023-24") -> pd.DataFrame:
     """
     Generate Table 4B: Admission details for the program through multiple entry and exit points.
     """
     me_data = admissions_data.get("multiple_entry_exit_breakdown", {})
-    years = [
-        ("CAY (2023-24)", "2023-24"),
-        ("CAYm1 (2022-23)", "2022-23"),
-        ("CAYm2 (2021-22)", "2021-22"),
-        ("CAYm3 (2020-21)", "2020-21"),
-        ("CAYm4 (LYG) (2019-20)", "2019-20"),
-        ("CAYm5 (LYGm1) (2018-19)", "2018-19"),
-        ("CAYm6 (LYGm2) (2017-18)", "2017-18"),
-    ]
+    timeline = get_nba_timeline(cay_year)
+    order_keys = ["CAY", "CAYm1", "CAYm2", "CAYm3", "CAYm4", "CAYm5", "CAYm6"]
+    years = [(timeline[k]["label"], timeline[k]["year_str"]) for k in order_keys]
 
     items = [
         "N52 = No. of students admitted in 2nd year via multiple entry and exit points in same batch",
@@ -123,7 +163,6 @@ def compute_table_4b(admissions_data: Dict[str, Any]) -> pd.DataFrame:
     col_values = {}
     for header, y_key in years:
         entry = me_data.get(y_key, {})
-        # In early years, multiple entries/exits in later years may be Not Applicable
         n52 = entry.get("N52", 0)
         n53 = entry.get("N53", 0)
         n54 = entry.get("N54", 0)
@@ -143,32 +182,25 @@ def compute_table_4b(admissions_data: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(df_dict)
 
 
-def compute_table_4c(admissions_data: Dict[str, Any]) -> pd.DataFrame:
+def compute_table_4c(admissions_data: Dict[str, Any], cay_year: str = "2023-24") -> pd.DataFrame:
     """
     Generate Table 4C: No. of students graduated within the stipulated period of the program.
     """
     grad_data = admissions_data.get("stipulated_period_graduates", {})
     admissions = admissions_data.get("admissions", {})
-
-    years = [
-        ("2023-24 (CAY)", "2023-24"),
-        ("2022-23 (CAYm1)", "2022-23"),
-        ("2021-22 (CAYm2)", "2021-22"),
-        ("2020-21 (CAYm3)", "2020-21"),
-        ("2019-20 (CAYm4 / LYG)", "2019-20"),
-        ("2018-19 (CAYm5 / LYGm1)", "2018-19"),
-        ("2017-18 (CAYm6 / LYGm2)", "2017-18"),
-    ]
+    sanctioned_n = admissions_data.get("sanctioned_intake_N", 120)
+    timeline = get_nba_timeline(cay_year)
+    order_keys = ["CAY", "CAYm1", "CAYm2", "CAYm3", "CAYm4", "CAYm5", "CAYm6"]
+    years = [(timeline[k]["t4c_label"], timeline[k]["year_str"]) for k in order_keys]
 
     rows = []
     for label, y_key in years:
         g = grad_data.get(y_key, {})
         adm = admissions.get(y_key, {})
         
-        # Total no. of students = N1 + N2 + N3 + N4 + N5 - N6
         total = g.get("total_admitted")
         if total is None:
-            n1 = adm.get("N1", 120)
+            n1 = adm.get("N1", sanctioned_n)
             n2 = adm.get("N2", 0)
             n3 = adm.get("N3", 0)
             n4 = adm.get("N4", 0)
@@ -188,16 +220,18 @@ def compute_table_4c(admissions_data: Dict[str, Any]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def compute_table_4_1_1(admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, float, float]:
+def compute_table_4_1_1(admissions_data: Dict[str, Any], cay_year: str = "2023-24") -> Tuple[pd.DataFrame, float, float]:
     """
     Generate Table 4.1.1: Student enrolment ratio in the 1st year.
     Returns (DataFrame, Average_ER, ER_Points).
     """
     admissions = admissions_data.get("admissions", {})
+    sanctioned_n = admissions_data.get("sanctioned_intake_N", 120)
+    timeline = get_nba_timeline(cay_year)
     years = [
-        ("CAY (2023-24)", "2023-24"),
-        ("CAYm1 (2022-23)", "2022-23"),
-        ("CAYm2 (2021-22)", "2021-22"),
+        (timeline["CAY"]["label"], timeline["CAY"]["year_str"]),
+        (timeline["CAYm1"]["label"], timeline["CAYm1"]["year_str"]),
+        (timeline["CAYm2"]["label"], timeline["CAYm2"]["year_str"]),
     ]
 
     items = [
@@ -215,19 +249,17 @@ def compute_table_4_1_1(admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, 
 
     for label, y_key in years:
         adm = admissions.get(y_key, {})
-        n = adm.get("N", 120)
-        n1 = adm.get("N1", 120)
+        n = adm.get("N", sanctioned_n)
+        n1 = adm.get("N1", sanctioned_n)
         n4 = adm.get("N4", 0)
         er = round(((n1 + n4) / n) * 100, 2) if n > 0 else 0.0
         ers.append(er)
         col_dict[label] = [n, n1, n4, f"{er:.2f}%"]
 
     df = pd.DataFrame(col_dict)
-
     avg_er = round(sum(ers) / len(ers), 2) if ers else 0.0
     
-    # Points calculation: ER Points = 20 * (Average ER / 100), max 20
-    # Also as per Table 4.1.2: >=90% -> 20 marks
+    # Points calculation: ER Points = 20 * (Average ER / 100), max 20 (>=90% -> 20 marks)
     if avg_er >= 90.0:
         er_points = 20.0
     else:
@@ -236,16 +268,21 @@ def compute_table_4_1_1(admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, 
     return df, avg_er, er_points
 
 
-def compute_table_4_2_1(admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, float, float]:
+def compute_table_4_2_1(admissions_data: Dict[str, Any], cay_year: str = "2023-24") -> Tuple[pd.DataFrame, float, float]:
     """
     Generate Table 4.2.1: The success rate in the stipulated period of a program.
     Returns (DataFrame, Average_SR, SR_Points).
     """
     grad_data = admissions_data.get("success_rate_graduates", {})
+    timeline = get_nba_timeline(cay_year)
+    lyg_hdr = timeline["CAYm4"]["label"].replace("CAYm4 ", "")
+    lygm1_hdr = timeline["CAYm5"]["label"].replace("CAYm5 ", "")
+    lygm2_hdr = timeline["CAYm6"]["label"].replace("CAYm6 ", "")
+
     years = [
-        ("LYG (2019-20)", "LYG (2019-20)"),
-        ("LYGm1 (2018-19)", "LYGm1 (2018-19)"),
-        ("LYGm2 (2017-18)", "LYGm2 (2017-18)"),
+        (lyg_hdr, timeline["CAYm4"]["year_str"], "LYG"),
+        (lygm1_hdr, timeline["CAYm5"]["year_str"], "LYGm1"),
+        (lygm2_hdr, timeline["CAYm6"]["year_str"], "LYGm2"),
     ]
 
     items = [
@@ -254,12 +291,22 @@ def compute_table_4_2_1(admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, 
         "Success Rate (SR) = (B / A) * 100",
     ]
 
-    cols = ["Item", "LYG (2019-20)", "LYGm1 (2018-19)", "LYGm2 (2017-18)"]
+    cols = ["Item", lyg_hdr, lygm1_hdr, lygm2_hdr]
     srs = []
     col_dict = {cols[0]: items}
 
-    for label, key in years:
-        info = grad_data.get(key, {})
+    for label, y_str, fallback_prefix in years:
+        info = grad_data.get(label)
+        if not info:
+            info = grad_data.get(y_str)
+        if not info:
+            for k, v in grad_data.items():
+                if fallback_prefix in k:
+                    info = v
+                    break
+        if not info:
+            info = {"admitted": 130, "graduated": 121}
+
         a = info.get("admitted", 132)
         b = info.get("graduated", 123)
         sr = round((b / a) * 100, 2) if a > 0 else 0.0
@@ -268,32 +315,33 @@ def compute_table_4_2_1(admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, 
 
     df = pd.DataFrame(col_dict)
     avg_sr = round(sum(srs) / len(srs), 2) if srs else 0.0
-    
-    # SR Points = 1.5 * Average SR / 10 (Max 15 marks)
     sr_points = min(15.0, round(1.5 * (avg_sr / 10.0), 2))
 
     return df, avg_sr, sr_points
 
 
 def compute_table_4_3_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
-                        admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, float, float]:
+                        admissions_data: Dict[str, Any],
+                        cay_year: str = "2023-24") -> Tuple[pd.DataFrame, float, float]:
     """
     Table 4.3.1: Academic Performance of First-Year Students (Evaluates Year 1 / Sem II).
-    - CAYm1 (2022-23): Sem II from RESULT_SHEETS_22_to_26/ (Target cohort '22')
-    - CAYm2 (2021-22): Sem II from RESULT_SHEETS_21_to_25/ (Target cohort '21')
-    - CAYm3 (2020-21): Cohort '20' Sem II or fallback baseline default.
+    - CAYm1: Sem II for CAYm1 cohort (e.g. Cohort '22' for 2023-24)
+    - CAYm2: Sem II for CAYm2 cohort (e.g. Cohort '21' for 2023-24)
+    - CAYm3: Sem II for CAYm3 cohort or fallback baseline default.
     Returns (DataFrame, Average_API, API_Marks_Max_10).
     """
+    timeline = get_nba_timeline(cay_year)
     base_defaults = admissions_data.get("api_baseline_defaults", {}).get("table_4_3_1", {}).get("CAYm3", {
         "X": 8.50, "Y": 115, "Z": 120
     })
 
-    # CAYm1: Cohort 22 Sem 2
-    caym1_res = parsed_batches.get("22", {}).get(2)
-    # CAYm2: Cohort 21 Sem 2
-    caym2_res = parsed_batches.get("21", {}).get(2)
-    # CAYm3: Cohort 20 Sem 2 (if available, else baseline)
-    caym3_res = parsed_batches.get("20", {}).get(2)
+    c1 = timeline["CAYm1"]["cohort"]
+    c2 = timeline["CAYm2"]["cohort"]
+    c3 = timeline["CAYm3"]["cohort"]
+
+    caym1_res = parsed_batches.get(c1, {}).get(2)
+    caym2_res = parsed_batches.get(c2, {}).get(2)
+    caym3_res = parsed_batches.get(c3, {}).get(2)
 
     def extract_metrics(res, fallback):
         if res:
@@ -318,33 +366,36 @@ def compute_table_4_3_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
             "Total no. of students appeared in the examination (Z)",
             "Academic Performance Index (API = X * (Y / Z))",
         ],
-        "CAYm1 (2022-23)": [f"{x1:.4f}", y1, z1, f"{ap1:.4f}"],
-        "CAYm2 (2021-22)": [f"{x2:.4f}", y2, z2, f"{ap2:.4f}"],
-        "CAYm3 (2020-21)": [f"{x3:.4f}", y3, z3, f"{ap3:.4f}"],
+        timeline["CAYm1"]["label"]: [f"{x1:.4f}", y1, z1, f"{ap1:.4f}"],
+        timeline["CAYm2"]["label"]: [f"{x2:.4f}", y2, z2, f"{ap2:.4f}"],
+        timeline["CAYm3"]["label"]: [f"{x3:.4f}", y3, z3, f"{ap3:.4f}"],
     })
 
     return df, avg_api, marks
 
 
 def compute_table_4_4_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
-                        admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, float, float]:
+                        admissions_data: Dict[str, Any],
+                        cay_year: str = "2023-24") -> Tuple[pd.DataFrame, float, float]:
     """
     Table 4.4.1: Academic Performance of Second-Year Students (Evaluates Year 2 / Sem IV).
-    - CAYm1 (2022-23): Sem IV from RESULT_SHEETS_21_to_25/ (Target cohort '21')
-    - CAYm2 (2021-22): Cohort '20' Sem IV or fallback baseline default.
-    - CAYm3 (2020-21): Cohort '19' Sem IV or fallback baseline default.
+    - CAYm1: Sem IV for cohort that entered in CAYm2 (e.g. Cohort '21' for 2023-24)
+    - CAYm2: Sem IV for cohort that entered in CAYm3 (e.g. Cohort '20' for 2023-24)
+    - CAYm3: Sem IV for cohort that entered in CAYm4 or fallback baseline default.
     Returns (DataFrame, Average_API, API_Marks_Max_10).
     """
+    timeline = get_nba_timeline(cay_year)
     defaults = admissions_data.get("api_baseline_defaults", {}).get("table_4_4_1", {})
     def_caym2 = defaults.get("CAYm2", {"X": 8.55, "Y": 114, "Z": 120})
     def_caym3 = defaults.get("CAYm3", {"X": 8.40, "Y": 110, "Z": 120})
 
-    # CAYm1 (2022-23): Sem IV for Cohort 21
-    caym1_res = parsed_batches.get("21", {}).get(4)
-    # CAYm2 (2021-22): Sem IV for Cohort 20 (if available)
-    caym2_res = parsed_batches.get("20", {}).get(4)
-    # CAYm3 (2020-21): Sem IV for Cohort 19 (if available)
-    caym3_res = parsed_batches.get("19", {}).get(4)
+    c1 = timeline["CAYm2"]["cohort"]
+    c2 = timeline["CAYm3"]["cohort"]
+    c3 = timeline["CAYm4"]["cohort"]
+
+    caym1_res = parsed_batches.get(c1, {}).get(4)
+    caym2_res = parsed_batches.get(c2, {}).get(4)
+    caym3_res = parsed_batches.get(c3, {}).get(4)
 
     def extract_metrics(res, fallback):
         if res:
@@ -369,33 +420,36 @@ def compute_table_4_4_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
             "Total no. of students appeared in the examination (Z)",
             "Academic Performance Index (API = X * (Y / Z))",
         ],
-        "CAYm1 (2022-23)": [f"{x1:.4f}", y1, z1, f"{ap1:.4f}"],
-        "CAYm2 (2021-22)": [f"{x2:.4f}", y2, z2, f"{ap2:.4f}"],
-        "CAYm3 (2020-21)": [f"{x3:.4f}", y3, z3, f"{ap3:.4f}"],
+        timeline["CAYm1"]["label"]: [f"{x1:.4f}", y1, z1, f"{ap1:.4f}"],
+        timeline["CAYm2"]["label"]: [f"{x2:.4f}", y2, z2, f"{ap2:.4f}"],
+        timeline["CAYm3"]["label"]: [f"{x3:.4f}", y3, z3, f"{ap3:.4f}"],
     })
 
     return df, avg_api, marks
 
 
 def compute_table_4_5_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
-                        admissions_data: Dict[str, Any]) -> Tuple[pd.DataFrame, float, float]:
+                        admissions_data: Dict[str, Any],
+                        cay_year: str = "2023-24") -> Tuple[pd.DataFrame, float, float]:
     """
     Table 4.5.1: Academic Performance of Third-Year Students (Evaluates Year 3 / Sem VI).
-    - CAYm1 (2023-24): Sem VI from RESULT_SHEETS_21_to_25/ (Target cohort '21')
-    - CAYm2 (2022-23): Previous cohort Sem VI sheets or fallback baseline default.
-    - CAYm3 (2021-22): Previous cohort Sem VI sheets or fallback baseline default.
+    - CAYm1: Sem VI for cohort that entered in CAYm2 (e.g. Cohort '21' for 2023-24)
+    - CAYm2: Sem VI for cohort that entered in CAYm3 (e.g. Cohort '20' for 2023-24)
+    - CAYm3: Sem VI for cohort that entered in CAYm4 or fallback baseline default.
     Returns (DataFrame, Average_API, API_Marks_Max_10).
     """
+    timeline = get_nba_timeline(cay_year)
     defaults = admissions_data.get("api_baseline_defaults", {}).get("table_4_5_1", {})
     def_caym2 = defaults.get("CAYm2", {"X": 8.50, "Y": 115, "Z": 120})
     def_caym3 = defaults.get("CAYm3", {"X": 8.35, "Y": 112, "Z": 120})
 
-    # CAYm1 (2023-24): Sem VI for Cohort 21
-    caym1_res = parsed_batches.get("21", {}).get(6)
-    # CAYm2 (2022-23): Sem VI for Cohort 20 if available
-    caym2_res = parsed_batches.get("20", {}).get(6)
-    # CAYm3 (2021-22): Sem VI for Cohort 19 if available
-    caym3_res = parsed_batches.get("19", {}).get(6)
+    c1 = timeline["CAYm2"]["cohort"]
+    c2 = timeline["CAYm3"]["cohort"]
+    c3 = timeline["CAYm4"]["cohort"]
+
+    caym1_res = parsed_batches.get(c1, {}).get(6)
+    caym2_res = parsed_batches.get(c2, {}).get(6)
+    caym3_res = parsed_batches.get(c3, {}).get(6)
 
     def extract_metrics(res, fallback):
         if res:
@@ -413,6 +467,10 @@ def compute_table_4_5_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
     avg_api = round((ap1 + ap2 + ap3) / 3.0, 4)
     marks = min(10.0, avg_api)
 
+    hdr1 = f"CAYm1 ({timeline['CAY']['year_str']})"
+    hdr2 = f"CAYm2 ({timeline['CAYm1']['year_str']})"
+    hdr3 = f"CAYm3 ({timeline['CAYm2']['year_str']})"
+
     df = pd.DataFrame({
         "Academic Performance": [
             "Mean of 3rd year Grade Point Average of all successful students on a 10-point scale (X)",
@@ -420,9 +478,9 @@ def compute_table_4_5_1(parsed_batches: Dict[str, Dict[int, Dict[str, Any]]],
             "Total no. of students appeared in the examination (Z)",
             "Academic Performance Index (API = X * (Y / Z))",
         ],
-        "CAYm1 (2023-24)": [f"{x1:.4f}", y1, z1, f"{ap1:.4f}"],
-        "CAYm2 (2022-23)": [f"{x2:.4f}", y2, z2, f"{ap2:.4f}"],
-        "CAYm3 (2021-22)": [f"{x3:.4f}", y3, z3, f"{ap3:.4f}"],
+        hdr1: [f"{x1:.4f}", y1, z1, f"{ap1:.4f}"],
+        hdr2: [f"{x2:.4f}", y2, z2, f"{ap2:.4f}"],
+        hdr3: [f"{x3:.4f}", y3, z3, f"{ap3:.4f}"],
     })
 
     return df, avg_api, marks

@@ -95,6 +95,15 @@ with st.sidebar:
     st.caption("Tier-I GAPC V4.0 Automation Engine")
     st.divider()
 
+    st.subheader("Assessment Year (CAY)")
+    available_cays = ["2023-24", "2024-25", "2025-26", "2026-27"]
+    selected_cay = st.selectbox(
+        "Current Academic Year (CAY):",
+        options=available_cays,
+        index=0,
+        help="Select any academic year to automatically slide the 7-year accreditation window and re-map all tables."
+    )
+
     st.subheader("Data Sources Status")
     st.success(f"Sanctioned Intake: **{adm_data.get('sanctioned_intake_N', 120)}**")
     total_cohorts = len(batch_results)
@@ -122,17 +131,17 @@ with st.sidebar:
 
 # ── Header ────────────────────────────────────────────────────────────────────
 st.markdown('<div class="main-header">🎓 NBA SAR Criterion 4: Students\' Performance</div>', unsafe_allow_html=True)
-st.markdown('<div class="sub-header">Automated Evaluation for Tier-I GAPC V4.0 (Sections 4.1 through 4.5.1) using Batch Result Sheets</div>', unsafe_allow_html=True)
+st.markdown(f'<div class="sub-header">Automated Evaluation for Tier-I GAPC V4.0 (Sections 4.1 through 4.5.1) | <b>Selected CAY: {selected_cay}</b></div>', unsafe_allow_html=True)
 
 # ── Compute All Core Tables ───────────────────────────────────────────────────
-t4a_df = compute_table_4a(adm_data)
-t4b_df = compute_table_4b(adm_data)
-t4c_df = compute_table_4c(adm_data)
-t4_1_df, avg_er, er_pts = compute_table_4_1_1(adm_data)
-t4_2_df, avg_sr, sr_pts = compute_table_4_2_1(adm_data)
-t4_3_df, avg_api1, api1_marks = compute_table_4_3_1(batch_results, adm_data)
-t4_4_df, avg_api2, api2_marks = compute_table_4_4_1(batch_results, adm_data)
-t4_5_df, avg_api3, api3_marks = compute_table_4_5_1(batch_results, adm_data)
+t4a_df = compute_table_4a(adm_data, cay_year=selected_cay)
+t4b_df = compute_table_4b(adm_data, cay_year=selected_cay)
+t4c_df = compute_table_4c(adm_data, cay_year=selected_cay)
+t4_1_df, avg_er, er_pts = compute_table_4_1_1(adm_data, cay_year=selected_cay)
+t4_2_df, avg_sr, sr_pts = compute_table_4_2_1(adm_data, cay_year=selected_cay)
+t4_3_df, avg_api1, api1_marks = compute_table_4_3_1(batch_results, adm_data, cay_year=selected_cay)
+t4_4_df, avg_api2, api2_marks = compute_table_4_4_1(batch_results, adm_data, cay_year=selected_cay)
+t4_5_df, avg_api3, api3_marks = compute_table_4_5_1(batch_results, adm_data, cay_year=selected_cay)
 summary_df = compute_criterion_4_summary(er_pts, sr_pts, api1_marks, api2_marks, api3_marks)
 total_score = summary_df.iloc[-1]["Marks Obtained"]
 

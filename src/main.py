@@ -47,8 +47,8 @@ def print_table_box(title: str, df: pd.DataFrame):
     print(df.to_string(index=False))
 
 
-def run_pipeline(base_dir: str = ".", output_excel: str = "reports/NBA_Criterion_4_Final_Tables.xlsx"):
-    print_banner("NBA SAR CRITERION 4 AUTOMATION PIPELINE (TIER-I GAPC V4.0)")
+def run_pipeline(base_dir: str = ".", output_excel: str = "reports/NBA_Criterion_4_Final_Tables.xlsx", cay_year: str = "2023-24"):
+    print_banner(f"NBA SAR CRITERION 4 AUTOMATION PIPELINE (TIER-I GAPC V4.0) | CAY: {cay_year}")
 
     # 1. Load Administrative Admissions Data
     config_file = os.path.join(base_dir, "data", "admissions.json")
@@ -70,31 +70,31 @@ def run_pipeline(base_dir: str = ".", output_excel: str = "reports/NBA_Criterion
         print(f"        * Cohort '{cohort}' (20{cohort} entry): Semesters {sems}")
 
     # 3. Compute NBA SAR Criterion 4 Tables
-    print("\n[3/5] Computing official SAR Criterion 4 Tables (4A through 4.5.1)...")
+    print(f"\n[3/5] Computing official SAR Criterion 4 Tables (4A through 4.5.1) for CAY={cay_year}...")
     
     # Table 4A: Admission details (excluding multiple entry/exit)
-    t4a_df = compute_table_4a(adm_data)
+    t4a_df = compute_table_4a(adm_data, cay_year=cay_year)
     
     # Table 4B: Multiple entry/exit points
-    t4b_df = compute_table_4b(adm_data)
+    t4b_df = compute_table_4b(adm_data, cay_year=cay_year)
     
     # Table 4C: Stipulated period graduation
-    t4c_df = compute_table_4c(adm_data)
+    t4c_df = compute_table_4c(adm_data, cay_year=cay_year)
     
     # Table 4.1.1: Enrolment Ratio
-    t4_1_df, avg_er, er_pts = compute_table_4_1_1(adm_data)
+    t4_1_df, avg_er, er_pts = compute_table_4_1_1(adm_data, cay_year=cay_year)
     
     # Table 4.2.1: Success Rate in Stipulated Period
-    t4_2_df, avg_sr, sr_pts = compute_table_4_2_1(adm_data)
+    t4_2_df, avg_sr, sr_pts = compute_table_4_2_1(adm_data, cay_year=cay_year)
     
     # Table 4.3.1: Academic Performance 1st Year (API)
-    t4_3_df, avg_api1, api1_marks = compute_table_4_3_1(batch_results, adm_data)
+    t4_3_df, avg_api1, api1_marks = compute_table_4_3_1(batch_results, adm_data, cay_year=cay_year)
     
     # Table 4.4.1: Academic Performance 2nd Year (API)
-    t4_4_df, avg_api2, api2_marks = compute_table_4_4_1(batch_results, adm_data)
+    t4_4_df, avg_api2, api2_marks = compute_table_4_4_1(batch_results, adm_data, cay_year=cay_year)
     
     # Table 4.5.1: Academic Performance 3rd Year (API)
-    t4_5_df, avg_api3, api3_marks = compute_table_4_5_1(batch_results, adm_data)
+    t4_5_df, avg_api3, api3_marks = compute_table_4_5_1(batch_results, adm_data, cay_year=cay_year)
     
     # Criterion 4 Summary Scorecard
     summary_df = compute_criterion_4_summary(er_pts, sr_pts, api1_marks, api2_marks, api3_marks)
@@ -175,4 +175,9 @@ def run_pipeline(base_dir: str = ".", output_excel: str = "reports/NBA_Criterion
 
 
 if __name__ == "__main__":
-    run_pipeline()
+    import argparse
+    parser = argparse.ArgumentParser(description="NBA SAR Criterion 4 Calculation & Export Engine")
+    parser.add_argument("--cay", default="2023-24", help="Current Academic Year (e.g. 2023-24, 2024-25)")
+    parser.add_argument("--output", default="reports/NBA_Criterion_4_Final_Tables.xlsx", help="Output Excel path")
+    args = parser.parse_args()
+    run_pipeline(output_excel=args.output, cay_year=args.cay)
