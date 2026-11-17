@@ -10,3 +10,8 @@ __pycache__/
 .env
 .ipynb_checkpoints/
 scratch/
+# ML layer outputs: generated from result sheets, contain student USNs and grades
+ml_data/
+reports/ml/
+models/
+.pytest_cache/

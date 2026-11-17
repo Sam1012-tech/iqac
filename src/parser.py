@@ -13,6 +13,8 @@ filters by target cohort, and computes:
 import os
 import glob
 import re
+import io
+import zipfile
 from typing import Dict, List, Optional, Any, Tuple
 import openpyxl
 
@@ -372,3 +374,107 @@ def scan_all_batch_folders(base_dir: str = '.') -> Dict[str, Dict[int, Dict[str,
                 all_results[cohort][sem] = res
 
     return all_results
+
+
+def detect_cohort_from_file_bytes(filename: str, content_bytes: bytes) -> Optional[str]:
+    """
+    Detect 2-digit entry cohort from filename or from USNs inside Excel/PDF bytes.
+    """
+    # 1. Check filename
+    m = re.search(r'(?:cohort|batch|sheets?|res(?:ult)?)_?(\d{2})', filename, re.IGNORECASE)
+    if m:
+        return m.group(1)
+
+    # 2. Check USN patterns in Excel sheet
+    if filename.lower().endswith(('.xlsx', '.xls')):
+        try:
+            wb = openpyxl.load_workbook(io.BytesIO(content_bytes), read_only=True, data_only=True)
+            ws = wb.active
+            for row in ws.iter_rows(values_only=True, max_row=50):
+                for cell in row:
+                    if cell and isinstance(cell, str):
+                        m_usn = USN_PATTERN.search(cell.strip())
+                        if m_usn:
+                            wb.close()
+                            return m_usn.group(2)
+            wb.close()
+        except Exception:
+            pass
+
+    # 3. Check PDF text for USN pattern
+    elif filename.lower().endswith('.pdf'):
+        try:
+            from pypdf import PdfReader  # type: ignore
+            reader = PdfReader(io.BytesIO(content_bytes))
+            for page in reader.pages[:2]:
+                text = page.extract_text() or ''
+                m_usn = USN_PATTERN.search(text)
+                if m_usn:
+                    return m_usn.group(2)
+        except Exception:
+            pass
+
+    return None
+
+
+def save_uploaded_file(uploaded_file, base_dir: str = ".") -> Tuple[int, List[str]]:
+    """
+    Save an uploaded file from Streamlit into the appropriate RESULT_SHEETS_* folder.
+    Supports .zip archives or individual .xlsx, .xls, .pdf files.
+    Returns (count_saved, list_of_saved_filepaths).
+    """
+    fname = uploaded_file.name
+    content_bytes = uploaded_file.read()
+    saved_files = []
+
+    # Case 1: ZIP Archive
+    if fname.lower().endswith('.zip'):
+        with zipfile.ZipFile(io.BytesIO(content_bytes), 'r') as zf:
+            for info in zf.infolist():
+                if info.is_dir() or '__MACOSX' in info.filename or os.path.basename(info.filename).startswith('.'):
+                    continue
+                member_fname = os.path.basename(info.filename)
+                if not member_fname.lower().endswith(('.xlsx', '.xls', '.pdf')):
+                    continue
+
+                member_bytes = zf.read(info)
+                # Check if path in zip already has RESULT_SHEETS_
+                parts = info.filename.replace('\\', '/').split('/')
+                target_folder = None
+                for p in parts:
+                    if 'RESULT_SHEETS_' in p.upper():
+                        target_folder = p
+                        break
+
+                if not target_folder:
+                    cohort = detect_cohort_from_file_bytes(member_fname, member_bytes)
+                    if cohort:
+                        end_yr = int(cohort) + 4
+                        target_folder = f"RESULT_SHEETS_{cohort}_to_{end_yr:02d}"
+                    else:
+                        target_folder = "RESULT_SHEETS_UPLOADED"
+
+                dest_dir = os.path.join(base_dir, target_folder)
+                os.makedirs(dest_dir, exist_ok=True)
+                dest_path = os.path.join(dest_dir, member_fname)
+                with open(dest_path, 'wb') as f:
+                    f.write(member_bytes)
+                saved_files.append(dest_path)
+
+    # Case 2: Individual File (.xlsx, .xls, .pdf)
+    elif fname.lower().endswith(('.xlsx', '.xls', '.pdf')):
+        cohort = detect_cohort_from_file_bytes(fname, content_bytes)
+        if cohort:
+            end_yr = int(cohort) + 4
+            target_folder = f"RESULT_SHEETS_{cohort}_to_{end_yr:02d}"
+        else:
+            target_folder = "RESULT_SHEETS_UPLOADED"
+
+        dest_dir = os.path.join(base_dir, target_folder)
+        os.makedirs(dest_dir, exist_ok=True)
+        dest_path = os.path.join(dest_dir, fname)
+        with open(dest_path, 'wb') as f:
+            f.write(content_bytes)
+        saved_files.append(dest_path)
+
+    return len(saved_files), saved_files

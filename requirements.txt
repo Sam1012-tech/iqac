@@ -2,3 +2,7 @@ streamlit==1.32.2
 pandas==2.2.1
 openpyxl==3.1.2
 pypdf>=5.0.0
+# ML intelligence layer (src/ml/). Lower bounds only, so they do not conflict
+# with the pins above; developed and tested with scikit-learn 1.9.1, scipy 1.18.1.
+scikit-learn>=1.5
+scipy>=1.13

@@ -20,7 +20,56 @@ import streamlit as st
 import pandas as pd
 import numpy as np
 
-from src.parser import scan_all_batch_folders, parse_semester_file, detect_cohort_from_folder
+import importlib
+import src.parser
+importlib.reload(src.parser)
+
+from src.parser import (
+    scan_all_batch_folders,
+    parse_semester_file,
+    detect_cohort_from_folder,
+)
+
+try:
+    from src.parser import save_uploaded_file
+except ImportError:
+    import zipfile, io, re, openpyxl
+    def save_uploaded_file(uploaded_file, base_dir=PROJECT_ROOT):
+        fname = uploaded_file.name
+        content_bytes = uploaded_file.read()
+        saved_files = []
+        if fname.lower().endswith('.zip'):
+            with zipfile.ZipFile(io.BytesIO(content_bytes), 'r') as zf:
+                for info in zf.infolist():
+                    if info.is_dir() or '__MACOSX' in info.filename or os.path.basename(info.filename).startswith('.'):
+                        continue
+                    mfname = os.path.basename(info.filename)
+                    if not mfname.lower().endswith(('.xlsx', '.xls', '.pdf')):
+                        continue
+                    mbytes = zf.read(info)
+                    parts = info.filename.replace('\\', '/').split('/')
+                    tf = next((p for p in parts if 'RESULT_SHEETS_' in p.upper()), None)
+                    if not tf:
+                        m_c = re.search(r'(?:cohort|batch|sheets?|res(?:ult)?)_?(\d{2})', mfname, re.I)
+                        c = m_c.group(1) if m_c else "21"
+                        tf = f"RESULT_SHEETS_{c}_to_{(int(c)+4):02d}"
+                    dd = os.path.join(base_dir, tf)
+                    os.makedirs(dd, exist_ok=True)
+                    dp = os.path.join(dd, mfname)
+                    with open(dp, 'wb') as f:
+                        f.write(mbytes)
+                    saved_files.append(dp)
+        elif fname.lower().endswith(('.xlsx', '.xls', '.pdf')):
+            m_c = re.search(r'(?:cohort|batch|sheets?|res(?:ult)?)_?(\d{2})', fname, re.I)
+            c = m_c.group(1) if m_c else "21"
+            tf = f"RESULT_SHEETS_{c}_to_{(int(c)+4):02d}"
+            dd = os.path.join(base_dir, tf)
+            os.makedirs(dd, exist_ok=True)
+            dp = os.path.join(dd, fname)
+            with open(dp, 'wb') as f:
+                f.write(content_bytes)
+            saved_files.append(dp)
+        return len(saved_files), saved_files
 from src.calculator import (
     load_admissions_config,
     compute_table_4a,
@@ -129,6 +178,26 @@ with st.sidebar:
     else:
         st.warning("Report file not yet generated. Run src/main.py or re-export below.")
 
+    st.divider()
+    st.subheader("Upload Sheets")
+    with st.expander("📤 Quick File / ZIP Upload", expanded=False):
+        side_files = st.file_uploader(
+            "Drop sheets or zip:",
+            type=["xlsx", "xls", "pdf", "zip"],
+            accept_multiple_files=True,
+            key="side_uploader",
+            help="Upload one or more Excel/PDF files or a ZIP archive containing batch sheets."
+        )
+        if side_files and st.button("Upload & Refresh", key="btn_side_upload", type="primary"):
+            with st.spinner("Processing..."):
+                t_saved = 0
+                for sf in side_files:
+                    c, _ = save_uploaded_file(sf, base_dir=PROJECT_ROOT)
+                    t_saved += c
+                st.cache_data.clear()
+                st.success(f"Saved {t_saved} file(s)!")
+                st.rerun()
+
 # ── Header ────────────────────────────────────────────────────────────────────
 st.markdown('<div class="main-header">🎓 NBA SAR Criterion 4: Students\' Performance</div>', unsafe_allow_html=True)
 st.markdown(f'<div class="sub-header">Automated Evaluation for Tier-I GAPC V4.0 (Sections 4.1 through 4.5.1) | <b>Selected CAY: {selected_cay}</b></div>', unsafe_allow_html=True)
@@ -157,11 +226,13 @@ k6.metric("Total Score (4.1-4.5)", f"{total_score:.2f}", "out of 65.00 Marks", d
 st.divider()
 
 # ── Application Tabs ──────────────────────────────────────────────────────────
-tab_scorecard, tab_nba_tables, tab_explorer, tab_calc = st.tabs([
+tab_scorecard, tab_nba_tables, tab_explorer, tab_calc, tab_upload, tab_ml = st.tabs([
     "🏆 Criterion 4 Scorecard",
     "📋 Official NBA Tables (GAPC V4.0)",
     "🗂️ Batch & Semester Data Explorer",
-    "🧮 Interactive Criterion Evaluator"
+    "🧮 Interactive Criterion Evaluator",
+    "📤 Upload Result Sheets",
+    "🤖 ML Insights (Analytical)"
 ])
 
 # ── TAB 1: Scorecard & Overview ───────────────────────────────────────────────
@@ -326,3 +397,51 @@ with tab_calc:
     st.divider()
     sim_total = sim_er_m + sim_sr_m + sim_api_m + sim_p_m
     st.markdown(f"### Simulated Criterion 4 Score: **{sim_total:.2f} / 95.00 Marks** (Excl. 4.7 Professional Activities)")
+
+# ── TAB 5: Upload Result Sheets ───────────────────────────────────────────────
+with tab_upload:
+    st.subheader("📤 Upload Semester Result Sheets or Batch Archives")
+    st.markdown("""
+    Upload raw examination result sheets to automatically extract student marks, evaluate APIs, and update all NBA Criterion 4 tables live.
+    
+    * **Single or Multiple Excel Files**: `.xlsx`, `.xls` (e.g. `UG_I_SEM.xlsx`, `UG_II_SEM.xlsx`, etc.)
+    * **PDF Reports**: `.pdf` grade summary sheets
+    * **ZIP Archive**: A `.zip` archive containing one or all 5 `RESULT_SHEETS_*` folders
+    """)
+
+    main_files = st.file_uploader(
+        "Choose semester sheets or a ZIP archive to upload:",
+        type=["xlsx", "xls", "pdf", "zip"],
+        accept_multiple_files=True,
+        key="main_file_uploader",
+        help="Upload 1 sheet, multiple sheets, or a zip containing batch folders."
+    )
+
+    if main_files:
+        st.write(f"📁 Selected **{len(main_files)} file(s)** ready for processing.")
+        if st.button("🚀 Process & Save Uploaded Sheets", type="primary", key="btn_main_upload"):
+            with st.spinner("Processing and parsing uploaded sheets..."):
+                total_saved = 0
+                all_paths = []
+                for uf in main_files:
+                    count, paths = save_uploaded_file(uf, base_dir=PROJECT_ROOT)
+                    total_saved += count
+                    all_paths.extend(paths)
+
+                st.cache_data.clear()
+                st.success(f"🎉 Successfully processed and saved **{total_saved} file(s)** into local batch folders!")
+                with st.expander("View Saved Files", expanded=False):
+                    for p in all_paths:
+                        st.write(f"- `{os.path.relpath(p, PROJECT_ROOT)}`")
+                st.info("The dashboard has automatically reloaded with the new student records.")
+                st.rerun()
+
+# ── TAB 6: ML Insights (analytical layer, independent of the NBA tables) ──────
+# Read-only view of outputs from `python -m src.ml.train_models all`. Isolated in
+# try/except so the ML layer can never break the official NBA tabs above.
+with tab_ml:
+    try:
+        from dashboard.ml_insights import render as render_ml_insights
+        render_ml_insights(PROJECT_ROOT)
+    except Exception as _ml_err:
+        st.error(f"ML Insights could not be loaded: {_ml_err}")
